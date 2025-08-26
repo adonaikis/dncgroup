@@ -1,0 +1,544 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleEnum {
+  SUPER_ADMIN
+  ADMIN
+  MEMBRE
+  CLIENT
+}
+
+model User {
+  id          String    @id @default(uuid())
+  nom         String
+  email       String    @unique
+  username    String?   @unique
+  password    String
+  whatsapp    String?   @unique
+  
+  role        RoleEnum  @default(MEMBRE)
+
+  isActive    Boolean   @default(true)
+  isVerified  Boolean   @default(false)
+  lastLoginAt DateTime?
+  
+  // Profil
+  avatar      String?
+  bio         String?
+  phone       String?
+  address     String?
+  
+  // Relations
+  sessions        Session[]
+  userRoles       UserRole[]
+  userPermissions UserPermission[]
+  notifications   WhatsAppNotification[]
+  clients         Client[] // Clients gérés par cet utilisateur
+  bookings        Booking[]
+  destinations    Destination[]
+  messages        Message[]
+  messageRecipients MessageRecipient[]
+  settings        UserSettings?
+
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  isActive  Boolean  @default(true)
+  
+  createdAt DateTime @default(now())
+  
+  @@map("sessions")
+}
+
+// ========================================
+// SYSTÈME DE RÔLES ET PERMISSIONS
+// ========================================
+
+model Role {
+  id          String @id @default(uuid())
+  name        String @unique
+  description String?
+  isActive    Boolean @default(true)
+  
+  // Relations
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("roles")
+}
+
+model Permission {
+  id          String @id @default(uuid())
+  name        String @unique
+  description String?
+  category    String? // "users", "clients", "bookings", etc.
+  
+  // Relations
+  rolePermissions RolePermission[]
+  userPermissions UserPermission[]
+  
+  createdAt DateTime @default(now())
+  
+  @@map("permissions")
+}
+
+model UserRole {
+  id     String @id @default(uuid())
+  userId String
+  roleId String
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  
+  assignedAt DateTime @default(now())
+  assignedBy String?
+  
+  @@unique([userId, roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  id           String @id @default(uuid())
+  roleId       String
+  permissionId String
+  
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserPermission {
+  id           String @id @default(uuid())
+  userId       String
+  permissionId String
+  
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  
+  assignedAt DateTime @default(now())
+  assignedBy String?
+  
+  @@unique([userId, permissionId])
+  @@map("user_permissions")
+}
+
+// ========================================
+// GESTION DES CLIENTS (VOYAGEURS)
+// ========================================
+
+model Client {
+  id          String   @id @default(uuid())
+  nom         String
+  prenom      String
+  email       String   @unique
+  phone       String
+  whatsapp    String?
+  dateNaissance DateTime?
+  
+  // Adresse
+  adresse     String?
+  ville       String?
+  pays        String?
+  codePostal  String?
+  
+  // Préférences
+  preferences Json?
+  notes       String?
+  
+  // Statut
+  isActive    Boolean @default(true)
+  isVip       Boolean @default(false)
+  
+  // Relations
+  createdBy   String
+  creator     User @relation(fields: [createdBy], references: [id])
+  bookings    Booking[]
+  messageRecipients MessageRecipient[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("clients")
+}
+
+// ========================================
+// SYSTÈME DE RÉSERVATIONS
+// ========================================
+
+model Booking {
+  id             String   @id @default(uuid())
+  clientId       String
+  client         Client   @relation(fields: [clientId], references: [id])
+  
+  destinationId   String
+  destination     Destination @relation(fields: [destinationId], references: [id])
+
+  dateDepart     DateTime
+  dateRetour     DateTime?
+  nombrePersonnes Int      @default(1)
+  typeVoyage     String
+  status         String    @default("pending")
+  montantTotal   Float
+  montantPaye    Float    @default(0)
+  devise         String    @default("USD")
+  description    String?
+  notes          String?
+  
+  createdBy      String
+  creator        User     @relation(fields: [createdBy], references: [id])
+
+  // Relations
+  payments      Payment[]
+  invoices      Invoice[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("bookings")
+}
+
+model Destination {
+  id          String   @id @default(uuid())
+  name        String
+  country     String
+  continent   String
+  description String?
+  image       String?
+  gallery     Json?
+  price       Float
+  currency    String   @default("USD")
+  duration    String?
+  category    String   // beach, mountain, city, adventure, cultural
+  highlights  Json?
+  bestTime    String?
+  activities  Json?
+  featured    Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  
+  // Relations
+  createdBy   String
+  creator     User     @relation(fields: [createdBy], references: [id])
+  bookings    Booking[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("destinations")
+}
+
+// ========================================
+// MESSAGES
+// ========================================
+
+model Message {
+  id          String   @id @default(uuid())
+  subject     String
+  content     String
+  type        String   @default("email") // email, sms, whatsapp
+  status      String   @default("draft") // draft, scheduled, sent, failed
+  priority    String   @default("normal") // low, normal, high
+  
+  // Programmation
+  scheduledAt DateTime?
+  sentAt      DateTime?
+  sentBy      String?
+  
+  // Relations
+  createdBy   String
+  creator     User     @relation(fields: [createdBy], references: [id])
+  recipients  MessageRecipient[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("messages")
+}
+
+model MessageRecipient {
+  id            String  @id @default(uuid())
+  messageId     String
+  message       Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  
+  // Destinataire
+  recipientId   String?
+
+  userId         String?
+  clientId       String?
+
+  user           User?    @relation(fields: [userId], references: [id])
+  client         Client?  @relation(fields: [clientId], references: [id])
+
+  recipientType String  // users, clients, custom
+  recipientEmail String?
+  
+  
+  // Statut d'envoi
+  status        String  @default("pending") // pending, sent, failed
+  sentAt        DateTime?
+  failureReason String?
+  
+  createdAt DateTime @default(now())
+  
+  @@map("message_recipients")
+}
+
+
+// ========================================
+// SYSTÈME DE NOTIFICATIONS
+// ========================================
+
+model EmailNotification {
+  id          String   @id @default(uuid())
+  to          String
+  subject     String
+  body        String
+  type        String   // "login_alert", "booking_confirmation", etc.
+  
+  // Statut
+  status      String   @default("pending") // pending, sent, failed
+  sentAt      DateTime?
+  failureReason String?
+  attempts    Int      @default(0)
+  
+  // Métadonnées
+  userId      String?
+  clientId    String?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("email_notifications")
+}
+
+model SmsNotification {
+  id          String   @id @default(uuid())
+  to          String
+  message     String
+  type        String   // "booking_confirmation", "payment_reminder", etc.
+  
+  // Statut
+  status      String   @default("pending") // pending, sent, failed
+  sentAt      DateTime?
+  failureReason String?
+  attempts    Int      @default(0)
+  
+  // Métadonnées
+  userId      String?
+  clientId    String?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("sms_notifications")
+}
+
+model Contact {
+  id          String   @id @default(uuid())
+  name        String
+  email       String
+  phone       String?
+  destination String?
+  budget      String?
+  travelers   String?
+  dates       String?
+  message     String?
+  status      String   @default("new") // new, contacted, closed
+  source      String   @default("website_form")
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("contacts")
+}
+
+model NewsletterSubscriber {
+  id             String    @id @default(uuid())
+  email          String    @unique
+  isActive       Boolean   @default(true)
+  source         String    @default("website")
+  subscribedAt   DateTime  @default(now())
+  unsubscribedAt DateTime?
+  ipAddress      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@map("newsletter_subscribers")
+}
+
+// Logs d'activité pour audit
+model ActivityLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String
+  entity    String?
+  entityId  String?
+  details   Json?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  
+  @@map("activity_logs")
+}
+
+model Analytics {
+  id        String   @id @default(uuid())
+  type      String
+  data      Json
+  createdAt DateTime @default(now())
+  
+  @@map("analytics")
+}
+
+model WhatsAppNotification {
+  id          String   @id @default(uuid())
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id])
+  
+  // Contenu
+  to          String
+  message     String
+  type        String   // "verification", "booking_confirmation", etc.
+  
+  // Statuts
+  status      String   @default("pending") // pending, sent, delivered, failed
+  sentAt      DateTime?
+  deliveredAt DateTime?
+  failureReason String?
+  
+  // Métadonnées
+  messageId   String?  // ID du message WhatsApp
+  attempts    Int      @default(0)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@index([to])
+  @@index([status])
+  @@index([type])
+  @@map("whatsapp_notifications")
+}
+
+model UserSettings {
+  id                String  @id @default(uuid())
+  userId            String  @unique
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Notifications
+  emailNotifications Boolean @default(true)
+  smsNotifications   Boolean @default(false)
+  marketingEmails    Boolean @default(true)
+  
+  // Préférences
+  language          String  @default("fr")
+  timezone          String  @default("Africa/Kinshasa")
+  theme             String  @default("light") // light, dark, system
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("user_settings")
+}
+
+model CompanySettings {
+  id              String   @id @default("default")
+  companyName     String   @default("DNC Group")
+  companyEmail    String   @default("contact@dncgroup.com")
+  companyPhone    String?
+  companyAddress  String?
+  companyWebsite  String?
+  companyLogo     String?
+  timezone        String   @default("Africa/Kinshasa")
+  currency        String   @default("USD")
+  language        String   @default("fr")
+  emailSignature  String?
+  smsSignature    String?
+  updatedBy       String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("company_settings")
+}
+
+// ========================================
+// SYSTÈME DE PAIEMENTS ET FACTURATION
+// ========================================
+
+model Payment {
+  id          String   @id @default(uuid())
+  bookingId   String
+  booking     Booking  @relation(fields: [bookingId], references: [id])
+  
+  amount      Float
+  currency    String   @default("USD")
+  type        String   // "advance", "partial", "final"
+  method      String   // "cash", "card", "transfer", "mobile_money"
+  reference   String   @unique
+  
+  status      String   @default("pending") // pending, completed, failed, cancelled
+  paidAt      DateTime?
+  
+  // Détails
+  description String?
+  notes       String?
+  
+  // Relations
+  invoice     Invoice?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("payments")
+}
+
+model Invoice {
+  id          String   @id @default(uuid())
+  bookingId   String
+  booking     Booking  @relation(fields: [bookingId], references: [id])
+  paymentId   String?  @unique
+  payment     Payment? @relation(fields: [paymentId], references: [id])
+  
+  invoiceNumber String @unique
+  amount      Float
+  currency    String   @default("USD")
+  taxAmount   Float    @default(0)
+  totalAmount Float
+  
+  status      String   @default("draft") // draft, sent, paid, overdue, cancelled
+  dueDate     DateTime
+  paidAt      DateTime?
+  sentAt      DateTime?
+  
+  // Détails
+  description String?
+  notes       String?
+  items       Json?    // Détail des éléments facturés
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("invoices")
+}
